@@ -116,6 +116,27 @@ class FlashTests(unittest.TestCase):
         self.assertFalse(ftp.writes)
         self.assertTrue(ftp.quit_called)
 
+    def test_changed_version_after_preflight_never_writes(self):
+        ftp = FakeFtp(version="different-after-preflight")
+        with tempfile.TemporaryDirectory() as directory, patch.object(dump, "validate_reference", return_value=WINDOW):
+            with self.assertRaisesRegex(ValueError, "Unqualified installed version"):
+                dump.acquire(ftp, Path(directory) / "new", b"synthetic", expected_version="6.0.24.10_202610100002")
+        self.assertFalse(ftp.writes)
+        self.assertEqual(ftp.flash_reads, 0)
+        self.assertTrue(ftp.quit_called)
+
+    def test_explicit_installed_source_keeps_readback_and_restoration_checks(self):
+        version = "6.0.24.10_202610100002"
+        ftp = FakeFtp(version=version)
+        with tempfile.TemporaryDirectory() as directory, patch.object(dump, "validate_reference", return_value=WINDOW), \
+             patch.object(dump, "FLASH_BYTES", 16), patch.object(dump, "BUSYBOX_SHA256", dump.sha256(b"synthetic")):
+            report = dump.acquire(ftp, Path(directory) / "new", b"synthetic", expected_version=version)
+        self.assertEqual(report["expected_firmware"], version)
+        self.assertTrue(report["complete"] and report["worker_restore_verified"] and report["binary_file_unchanged"])
+        self.assertEqual(ftp.flash_reads, 2)
+        self.assertEqual([item[2] for item in ftp.writes], [dump.PATCHED, dump.ORIGINAL])
+        self.assertTrue(ftp.quit_called)
+
     def test_success_reads_twice_and_writes_only_worker_instruction(self):
         ftp = FakeFtp()
         with tempfile.TemporaryDirectory() as directory, patch.object(dump, "validate_reference", return_value=WINDOW), patch.object(dump, "FLASH_BYTES", 16), patch.object(dump, "BUSYBOX_SHA256", dump.sha256(b"synthetic")):

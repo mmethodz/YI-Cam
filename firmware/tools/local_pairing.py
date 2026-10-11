@@ -35,9 +35,10 @@ def parse_uid(data):
 def read_owner_profile(ftp, host, name):
     host = lan_host(host)
     require(0 < len(name.strip()) <= 100, 'Use a camera name of 1–100 characters')
-    profile = read_profile('ak3918e-local01')
-    require(get(ftp, '/usr/fw_version').decode().strip() == profile['target_version'],
-            'This key export requires the local01 camera firmware')
+    version = get(ftp, '/usr/fw_version').decode().strip()
+    profiles = [read_profile(name) for name in ('ak3918e-local01', 'ak3918e-local01-wifi01')]
+    profile = next((p for p in profiles if p['target_version'] == version), None)
+    require(profile is not None, 'This key export requires a reviewed local01 camera firmware')
     binary = next(s for s in profile['binaries'] if s['path'] == 'bin/anyka_ipc')
     require(digest(get(ftp, '/usr/bin/anyka_ipc', binary['source_size'] + 1)) == binary['result_sha256'],
             'Camera key-handling binary differs from the reviewed local01 profile')

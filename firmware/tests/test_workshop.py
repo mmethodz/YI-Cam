@@ -189,7 +189,8 @@ class WifiTests(unittest.TestCase):
             self.assertEqual(write.call_args_list[-2].args[1:], (wifi.STAT_ADDRESS, wifi.STAT_ORIGINAL))
             self.assertEqual(write.call_args_list[-1].args[1:], (wifi.COMMAND_ADDRESS, b'z' * len(wifi.COMMAND)))
 
-    def simulated_install(self, directory, *, approval=True, launch_error=None, commit_error=None, preflight_error=None):
+    def simulated_install(self, directory, *, approval=True, launch_error=None, commit_error=None, preflight_error=None,
+                          installed_version='test-old'):
         profile = {'target_version': 'test-new', 'source_version': 'test-old', 'epoch': 1, 'binaries': []}
         packet = w.package(filesystem(), 'test-new', 1)
         remote = {}
@@ -200,15 +201,16 @@ class WifiTests(unittest.TestCase):
         def launch(*args):
             if launch_error: raise launch_error
             remote['/tmp/openyi-ready'] = b'READY\n'
-        identity = {'mac': '00:11:22:33:44:55', 'firmware': 'test-old', 'board': 'test'}
+        identity = {'mac': '00:11:22:33:44:55', 'firmware': installed_version, 'board': 'test',
+                    'source_profile': 'fixture', 'source_squashfs_sha256': 'c' * 64}
         with ExitStack() as stack:
             stack.enter_context(redirect_stdout(io.StringIO()))
             def mock(name, **args):
                 return stack.enter_context(patch.object(wifi, name, **args))
             mock('connect', return_value=ftp)
             mock('preflight', return_value=(identity, b'bb', b'script'), side_effect=preflight_error)
-            stack.enter_context(patch.object(wifi.raw, 'acquire'))
-            mock('validate_backup', return_value=b'backup')
+            acquire = stack.enter_context(patch.object(wifi.raw, 'acquire'))
+            backup_check = mock('validate_backup', return_value=b'backup')
             mock('ram_updater', return_value=b'updater')
             mock('upload', side_effect=lambda ftp, path, data: remote.__setitem__(path, data))
             mock('absent', side_effect=lambda ftp, path: path not in remote)
@@ -219,7 +221,8 @@ class WifiTests(unittest.TestCase):
                                     lambda *args: approval, lambda: packet)
                 return result, ftp, hook
             finally:
-                self.last_ftp, self.last_hook = ftp, hook
+                self.last_ftp, self.last_hook, self.last_backup_check = ftp, hook, backup_check
+                self.last_acquire = acquire
 
     def test_cancel_after_inspection_never_launches_or_commits(self):
         with tempfile.TemporaryDirectory() as d:
@@ -228,6 +231,19 @@ class WifiTests(unittest.TestCase):
             hook.assert_not_called(); ftp.rename.assert_not_called()
             self.assertEqual({c.args[0] for c in ftp.delete.call_args_list},
                              {'/tmp/update.tar', '/tmp/openyi-run.sh', '/tmp/openyi-update.sh'})
+
+    def test_upgrade_uses_verified_installed_image_for_backup_and_launcher(self):
+        with tempfile.TemporaryDirectory() as d:
+            directory = Path(d) / 'audit'
+            result, ftp, hook = self.simulated_install(directory, approval=False, installed_version='test-installed-local01')
+            self.last_backup_check.assert_called_once_with(directory / 'backup', 'c' * 64)
+            self.last_acquire.assert_called_once_with(ftp, directory / 'backup', b'bb', expected_version='test-installed-local01')
+            script = (directory / 'ram-launcher.sh').read_text()
+            self.assertIn('"$(cat /usr/fw_version)" = "test-installed-local01"', script)
+            self.assertNotIn('test-old', script)
+            self.assertEqual(result['camera']['firmware'], 'test-installed-local01')
+            self.assertFalse(result['flash_committed'])
+            hook.assert_not_called(); ftp.rename.assert_not_called()
 
     def test_preflight_error_does_not_delete_existing_remote_files(self):
         with tempfile.TemporaryDirectory() as d:

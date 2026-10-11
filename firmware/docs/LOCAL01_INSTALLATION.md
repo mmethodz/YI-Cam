@@ -1,5 +1,11 @@
 # Local01 first installation — 10 October 2026
 
+This records the original local01 baseline. The reference camera was later
+upgraded successfully to the current recommended
+[local01-wifi01 release on 11 October](LOCAL01_WIFI_WATCHDOGS.md#installed-release-evidence--11-october-2026),
+without re-pairing. The original observations below remain attributed to their
+tested version.
+
 The owner flashed local01 through the interactive workshop on the reference
 AK3918E / GC1084 camera. The installer returned successfully after reboot and
 readback. The owner heard “Upgrading software”, “Software upgraded” and the

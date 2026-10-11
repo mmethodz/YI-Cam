@@ -116,13 +116,18 @@ def retrieve_flash(ftp, output: Path, pass_number: int) -> dict:
     return {"file": target.name, "bytes": count, "sha256": digest.hexdigest()}
 
 
-def acquire(ftp, output: Path, reference: bytes) -> dict:
+def acquire(ftp, output: Path, reference: bytes, *, expected_version: str = VERSION) -> dict:
+    # The standalone reader retains its stock-version default. The installer
+    # supplies the exact installed version only after its full source preflight.
+    if not re.fullmatch(r'[0-9._A-Za-z-]+', expected_version):
+        raise ValueError('Invalid expected installed version')
     expected = validate_reference(reference)
     output.mkdir(parents=True, exist_ok=False)
     report = {"started_utc": datetime.now(timezone.utc).isoformat(),
               "kind": "whole-spi-nor-live-reads", "persistent_writes": False,
               "temporary_worker_patch_attempted": False,
               "worker_patch_verified": False, "worker_restore_verified": False,
+              "expected_firmware": expected_version,
               "passes": [], "complete": False}
 
     def get(path, limit=65536):
@@ -133,7 +138,7 @@ def acquire(ftp, output: Path, reference: bytes) -> dict:
         validate_reference(remote_binary)
         if BOARD not in get("/proc/cpuinfo").decode():
             raise ValueError("Unqualified board")
-        if get("/usr/fw_version").decode().strip() != VERSION:
+        if get("/usr/fw_version").decode().strip() != expected_version:
             raise ValueError("Unqualified installed version")
         if int(get("/sys/class/mtd/mtd0/size")) != FLASH_BYTES:
             raise ValueError("Unexpected flash size")

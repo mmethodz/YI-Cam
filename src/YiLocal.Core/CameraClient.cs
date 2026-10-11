@@ -97,6 +97,8 @@ public sealed class CameraClient : IDisposable
     public string? Uid { get; private set; }
     public bool Connected { get; private set; }
     public Exception? Error { get; private set; }
+    public long? LastPacketAgeMilliseconds => Interlocked.Read(ref lastReceived) is var received && received != 0
+        ? Math.Max(0, Now - received) : null;
     public ChannelReader<VideoFrame> Frames => video.Reader;
     public ChannelReader<AudioFrame> AudioFrames => audio.Reader;
     static long Now => Environment.TickCount64;

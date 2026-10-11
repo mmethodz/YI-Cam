@@ -10,9 +10,14 @@ authenticated, with the key and factory identity unchanged. Native direct import
 and live video subsequently passed. Internet was available during these tests;
 WAN-isolated provisioning remains unqualified.
 
+The current recommended local01-family release is
+[local01-wifi01](LOCAL01_WIFI_WATCHDOGS.md), `6.0.24.10_202610110001`. It retains
+this provisioning/key flow; the owner upgraded successfully with the existing
+pairing. The physical reset/QR results above were collected on original local01.
+
 ## The owner key and the setup marker are different
 
-Local01 is the recommended path. It retains the normal camera protocol and gives
+The local01 family is the recommended path. It retains the normal camera protocol and gives
 the owner control over the 15-character device password used by OpenYI:
 
 | Stage | Local01 behavior |

@@ -124,7 +124,10 @@ python firmware/openyi_fw.py --inspect firmware/build/local02-review
 ```
 
 The interactive menu also accepts `ak3918e-local02` explicitly, while Enter
-selects local01. The final image uses the observed `update.tar` format, not an
+selects `ak3918e-local01-wifi01`, the recommended local01-family release.
+The final image uses the observed `update.tar` format, not an
 assumed `home.bin` wrapper. Flashing remains a separate, image-specific owner
-confirmation. The installer currently accepts only the exact pinned stock
-source on the camera; switching between patched versions is not silently allowed.
+confirmation. For local02 the installer accepts only the exact pinned stock
+source on the camera; switching to or from local02 is not silently allowed.
+The separate, explicitly pinned local01-to-watchdog-fix upgrade does not enable
+keyless-mode migrations.

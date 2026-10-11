@@ -23,7 +23,7 @@ CAPACITY = 3_100_672  # This board's B partition, not the whole flash.
 def execution_checks(tree, profile):
     if 'offline_checks' not in profile:
         return None
-    require(profile['offline_checks'] in ('local01', 'local02'), 'Unknown mandatory execution checks')
+    require(profile['offline_checks'] in ('local01', 'local02', 'local01-wifi01'), 'Unknown mandatory execution checks')
     # An optional per-repository Linux wheel directory supports WSL without
     # altering system Python. Never load these Linux wheels in Windows.
     runtime = HOME / '.local' / 'python-runtime'

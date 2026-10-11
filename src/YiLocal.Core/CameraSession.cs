@@ -4,6 +4,7 @@ namespace YiLocal.Core;
 public sealed class CameraSession : IAsyncDisposable
 {
     readonly DeviceProfile profile;
+    readonly SessionDiagnostics diagnostics;
     readonly object recordLock = new();
     readonly SnapshotBuffer snapshots = new();
     readonly CancellationTokenSource stop = new();
@@ -31,7 +32,12 @@ public sealed class CameraSession : IAsyncDisposable
     public event Action? PairingRejected;
     public VideoSnapshot Snapshot() => snapshots.Take();
     public Task MoveAsync(uint direction) => (Client ?? throw new IOException(L.Get("CameraIsDisconnected"))).MoveAsync(profile.MapDirection(direction));
-    public CameraSession(DeviceProfile profile) { this.profile = profile; quality = profile.StreamQuality <= 2 ? profile.StreamQuality : (byte)1; }
+    public CameraSession(DeviceProfile profile) : this(profile, null) { }
+    internal CameraSession(DeviceProfile profile, string? diagnosticDirectory)
+    {
+        this.profile = profile; diagnostics = new(profile, diagnosticDirectory);
+        quality = profile.StreamQuality <= 2 ? profile.StreamQuality : (byte)1;
+    }
     public async Task SetMonitoringAsync(bool enabled)
     {
         monitoring = enabled; await UpdateAudioAsync();
@@ -69,7 +75,8 @@ public sealed class CameraSession : IAsyncDisposable
                 motionRecorder.State += state =>
                 {
                     MotionChanged?.Invoke(state);
-                    if (recording) Status?.Invoke(state.Capturing
+                    // ConnectionEnded also emits a motion reset. Preserve the connection error then.
+                    if (recording && Client is { Connected: true }) Status?.Invoke(state.Capturing
                         ? L.Format("MotionRecording00SAfterLastMotion100", state.RemainingSeconds, state.ChangedPercent)
                         : L.Format("WatchingForMotion000Changed100Threshold", state.ChangedPercent, recordingOptions.MotionThresholdPercent));
                 };
@@ -100,21 +107,34 @@ public sealed class CameraSession : IAsyncDisposable
     }
     async Task RunAsync()
     {
+        int attempt = 0;
         while (!stop.IsCancellationRequested)
         {
+            attempt++;
+            long started = Environment.TickCount64, frames = 0;
+            string stage = "discovery";
+            CameraClient? attemptClient = null;
+            VideoFrame? previousFrame = null, lastFrame = null;
+            diagnostics.Write("connecting", attempt, stage, 0);
             try
             {
                 using var client = new CameraClient(profile.Ip, profile.Password, profile.Uid, profile.Protocol);
+                attemptClient = client;
                 Status?.Invoke(L.Get("ConnectingOverTheLAN"));
                 await client.ConnectAsync(stop.Token);
+                stage = "firmware";
                 await client.FirmwareAsync();
                 if (profile.Uid is null) { profile.Uid = client.Uid; profile.Save(); }
                 Client = client;
                 audioStarted = false;
                 CameraSettings? settings = null;
+                stage = "settings";
                 try { settings = await client.SettingsAsync(); } catch (NotSupportedException) { }
                 Settings?.Invoke(settings);
+                stage = "start-video";
                 await client.StartVideoAsync(quality);
+                stage = "streaming";
+                diagnostics.Write("connected", attempt, stage, Environment.TickCount64 - started);
                 Status?.Invoke(L.Get("ConnectedLocally"));
                 var order = new FrameOrder(); var clock = new FrameClock();
                 using var audioStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
@@ -125,6 +145,7 @@ public sealed class CameraSession : IAsyncDisposable
                 await foreach (var input in client.Frames.ReadAllAsync(stop.Token))
                     foreach (var frame in order.Feed(input))
                     {
+                        previousFrame = lastFrame; lastFrame = frame; frames++;
                         long time = clock.Time(frame);
                         snapshots.Add(frame, time, order.Epoch);
                         lock (recordLock)
@@ -143,6 +164,9 @@ public sealed class CameraSession : IAsyncDisposable
                                 }
                                 catch (Exception e)
                                 {
+                                    diagnostics.Write("recording-failed", attempt, stage, Environment.TickCount64 - started,
+                                        frames, e, previousFrame: previousFrame, lastFrame: lastFrame,
+                                        recording: recording, captureMode: recordingOptions.Mode.ToString());
                                     recording = false;
                                     try { recorder?.Dispose(); } catch (IOException) { }
                                     try { motionRecorder?.Dispose(); } catch (IOException) { }
@@ -164,11 +188,16 @@ public sealed class CameraSession : IAsyncDisposable
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
             catch (CameraAuthenticationException e) when (e.Result == 1)
             {
+                LogFailure("pairing-rejected", e);
                 Status?.Invoke(e.Message);
                 PairingRejected?.Invoke();
                 break; // A rejected saved key needs refreshing, not an endless reconnect loop.
             }
-            catch (Exception e) { Status?.Invoke("Disconnected: " + e.Message + L.Get("RetryingIn3Seconds")); }
+            catch (Exception e)
+            {
+                LogFailure("disconnected", e);
+                Status?.Invoke("Disconnected: " + e.Message + L.Get("RetryingIn3Seconds"));
+            }
             finally
             {
                 Client = null;
@@ -182,7 +211,16 @@ public sealed class CameraSession : IAsyncDisposable
                 }
             }
             try { await Task.Delay(3000, stop.Token); } catch (OperationCanceledException) { break; }
+
+            void LogFailure(string kind, Exception error)
+            {
+                bool armed; string mode;
+                lock (recordLock) { armed = recording; mode = recordingOptions.Mode.ToString(); }
+                diagnostics.Write(kind, attempt, stage, Environment.TickCount64 - started, frames, error, attemptClient?.Error,
+                    attemptClient?.LastPacketAgeMilliseconds, previousFrame, lastFrame, armed, mode);
+            }
         }
+        diagnostics.Write("stopped", attempt, "stopped", 0);
     }
     async Task ReadAudioAsync(CameraClient client, FrameClock clock, CancellationToken cancellation)
     {

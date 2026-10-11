@@ -18,6 +18,7 @@ import sys
 HOME = Path(__file__).resolve().parent
 sys.path.insert(0, str(HOME / 'tools'))
 from workshop import build, verify, read_profile, digest, require
+from releases import DEFAULT_PROFILE, describe
 
 
 def linux_path(path):
@@ -27,7 +28,7 @@ def linux_path(path):
     return result.stdout.strip()
 
 
-def engine(action, output, source=None, profile='ak3918e-local01'):
+def engine(action, output, source=None, profile=DEFAULT_PROFILE):
     if os.name == 'nt':
         argv = ['wsl.exe', '-d', 'Ubuntu', '--exec', 'fakeroot', '--', 'python3', '-B',
                 linux_path(__file__), '--engine', action, '--output', linux_path(output)]
@@ -50,8 +51,9 @@ def inspect(output):
     engine('verify', output)
     report = json.loads((output / 'verification.json').read_text(encoding='utf-8'))
     profile = read_profile(report['profile'])
-    print('\n' + profile['label'])
-    print(profile['qualification'])
+    label, qualification = describe(profile)
+    print('\n' + label)
+    print(qualification)
     print(f"Application partition B: {report['filesystem_bytes']:,} / {report['capacity']:,} bytes")
     print('Image SHA-256: ' + digest((output / 'update.tar').read_bytes()))
     print('Changed files: ' + ', '.join(report['changed_files']))
@@ -115,10 +117,13 @@ def interactive():
             return
         try:
             if choice == '1':
-                print('Profile: ak3918e-local01 — local key, cloud removal; hardware testing pending.')
+                print('Recommended profile: ' + DEFAULT_PROFILE)
+                print(describe(read_profile(DEFAULT_PROFILE))[1])
+                print('Legacy ak3918e-local01: superseded; known cloud-watchdog disconnects.')
                 print('Optional ak3918e-local02: keyless plaintext LAN; matching client mode required.')
-                profile_id = input('Profile [ak3918e-local01]: ').strip() or 'ak3918e-local01'
-                require(profile_id in ('ak3918e-local01', 'ak3918e-local02'), 'Choose local01 or local02 by full profile name')
+                profile_id = input(f'Profile [{DEFAULT_PROFILE}]: ').strip() or DEFAULT_PROFILE
+                require(profile_id in ('ak3918e-local01', 'ak3918e-local01-wifi01', 'ak3918e-local02'),
+                        'Choose local01, local01-wifi01 or local02 by full profile name')
                 source = ask_path('Original application SquashFS', HOME / '.local' / 'inputs' / 'usr-installed.squashfs')
                 stamp = datetime.now().strftime('%Y%m%d-%H%M%S-%f')
                 output = ask_path('New build directory', HOME / 'build' / stamp)
@@ -173,7 +178,7 @@ def main():
     parser.add_argument('--build', type=Path, metavar='SOURCE_SQUASHFS')
     parser.add_argument('--inspect', type=Path, metavar='BUILD_DIRECTORY')
     parser.add_argument('--output', type=Path)
-    parser.add_argument('--profile', default='ak3918e-local01')
+    parser.add_argument('--profile', default=DEFAULT_PROFILE, help='Patch profile (default: %(default)s)')
     parser.add_argument('--engine', choices=('build', 'verify'), help=argparse.SUPPRESS)
     parser.add_argument('--source', type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()

@@ -18,7 +18,7 @@ import time
 import zlib
 
 import dump_flash_ftp as raw
-from workshop import checked_package, digest, json_bytes, require
+from workshop import checked_package, digest, json_bytes, read_profile, require
 
 UPDATER_SHA = '9af22977a03eabd73aab6a188c360c48ecfc7a48b0659974f54b7e2fd395e86d'
 SCRIPT_SHA = 'cdc61349a0db8b7deedd9e7ab14574c1fd31874f28bf9ad01362c87007beeb6d'
@@ -31,6 +31,13 @@ STAGED = ('/tmp/update.tar', '/tmp/openyi-run.sh', '/tmp/openyi-update.sh',
 FORBIDDEN = ('/mnt/update/update.tar', '/tmp/uImage', '/tmp/root.sqsh4', '/tmp/usr.jffs2',
              '/tmp/audio_update.tgz', '/tmp/special.sh', '/tmp/usr.sqsh4',
              '/tmp/fw_version', '/tmp/usr.sqsh4.md5')
+# Explicit upgrade edges, not a general allowance for any OpenYI version.
+# Hash the SquashFS bytes_used span, as for the original stock backup check.
+# This local01 fingerprint matches both its verified build and physical B readback.
+UPGRADE_SOURCES = {
+    ('ak3918e-local01-wifi01', '6.0.24.10_202610100002'): (
+        'ak3918e-local01', 'a89b926739ef5ca15794569188aed59a3464abb048cc5836dce3d826a25efe91'),
+}
 
 
 def lan_host(value):
@@ -62,8 +69,32 @@ def absent(ftp, path):
     return not rows
 
 
+def installation_source(profile, version):
+    """Select exact installed-image expectations independently of build input."""
+    if version == profile['source_version']:
+        return {'profile': 'stock', 'firmware': version,
+                'squashfs_sha256': profile['source_squashfs_sha256'],
+                'binaries': {s['path']: s['source_sha256'] for s in profile['binaries']}}
+    edge = UPGRADE_SOURCES.get((profile.get('id'), version))
+    require(edge is not None,
+            f"Camera firmware {version!r} is not an approved installation source for {profile.get('id', 'this profile')}")
+    name, filesystem_sha256 = edge
+    installed = read_profile(name)
+    require(installed['id'] == name and installed['target_version'] == version,
+            'Upgrade source profile/version mismatch')
+    require(installed['source_version'] == profile['source_version'] and
+            installed['source_squashfs_sha256'] == profile['source_squashfs_sha256'],
+            'Upgrade profiles have different stock sources')
+    require({s['path']: s['source_sha256'] for s in installed['binaries']} ==
+            {s['path']: s['source_sha256'] for s in profile['binaries']},
+            'Upgrade profiles have different binary sources')
+    return {'profile': name, 'firmware': version, 'squashfs_sha256': filesystem_sha256,
+            'binaries': {s['path']: s['result_sha256'] for s in installed['binaries']}}
+
+
 def preflight(ftp, profile):
-    require(get(ftp, '/usr/fw_version').decode().strip() == profile['source_version'], 'Camera firmware differs from source')
+    version = get(ftp, '/usr/fw_version').decode().strip()
+    source = installation_source(profile, version)
     require(raw.BOARD in get(ftp, '/proc/cpuinfo').decode(), 'Unqualified camera board')
     require(get(ftp, '/sys/class/mtd/mtd0/type').strip() == b'nor', 'Not NOR flash')
     require(int(get(ftp, '/sys/class/mtd/mtd0/size')) == raw.FLASH_BYTES, 'Wrong flash capacity')
@@ -74,14 +105,16 @@ def preflight(ftp, profile):
     script = get(ftp, '/usr/sbin/update.sh')
     require(digest(script) == SCRIPT_SHA, 'Unqualified installed update script')
     for spec in profile['binaries']:
-        require(digest(get(ftp, '/usr/' + spec['path'], min(spec.get('source_size', 1024 * 1024), 3_100_672) + 1)) == spec['source_sha256'], 'Live binary differs from source')
+        require(digest(get(ftp, '/usr/' + spec['path'], min(spec.get('source_size', 1024 * 1024), 3_100_672) + 1)) ==
+                source['binaries'][spec['path']], 'Live binary differs from approved installation source: ' + spec['path'])
     for path in STAGED + FORBIDDEN:
         require(absent(ftp, path), 'An update/staging file already exists: ' + path)
     mac = get(ftp, '/sys/class/net/wlan0/address').decode().strip()
     require(re.fullmatch(r'(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}', mac), 'Cannot identify Wi-Fi interface')
     fields = {k: int(v) for k, v in re.findall(r'^(MemFree|Buffers|Cached):\s+(\d+) kB$', get(ftp, '/proc/meminfo').decode(), re.M)}
     require(sum(fields.values()) >= 16 * 1024, 'Insufficient free/reclaimable RAM for staging')
-    return {'mac': mac, 'firmware': profile['source_version'], 'board': raw.BOARD}, busybox, script
+    return {'mac': mac, 'firmware': version, 'board': raw.BOARD,
+            'source_profile': source['profile'], 'source_squashfs_sha256': source['squashfs_sha256']}, busybox, script
 
 
 def branch(address, target, link=False):
@@ -162,10 +195,10 @@ def ram_updater(script, package_md5, filesystem_md5):
     return replace_once(script, b'\nkillall -15 syslogd\n', check + b'\nkillall -15 syslogd\n')
 
 
-def launcher(token, package_md5, source_version):
+def launcher(token, package_md5, installed_version):
     require(re.fullmatch('[0-9a-f]{64}', token), 'Bad commit token')
     require(re.fullmatch('[0-9a-f]{32}', package_md5), 'Bad package digest')
-    require(re.fullmatch('[0-9._A-Za-z-]+', source_version), 'Bad version')
+    require(re.fullmatch('[0-9._A-Za-z-]+', installed_version), 'Bad version')
     return f'''#!/bin/sh
 exec >/tmp/openyi-flash.log 2>&1
 umask 077
@@ -177,7 +210,7 @@ while [ ! -f /tmp/openyi-go ]; do
     [ "$i" -lt 180 ] || exit 80
 done
 [ "$(cat /tmp/openyi-go)" = "{token}" ] || exit 81
-[ "$(cat /usr/fw_version)" = "{source_version}" ] || exit 82
+[ "$(cat /usr/fw_version)" = "{installed_version}" ] || exit 82
 [ "$(md5sum /tmp/update.tar | cut -d ' ' -f 1)" = "{package_md5}" ] || exit 83
 for p in {' '.join(FORBIDDEN)}; do
     [ ! -e "$p" ] && [ ! -L "$p" ] || exit 84
@@ -186,7 +219,8 @@ exec /bin/sh /tmp/openyi-update.sh
 '''.encode()
 
 
-def validate_backup(directory, profile):
+def validate_backup(directory, source_squashfs_sha256):
+    require(re.fullmatch('[0-9a-f]{64}', source_squashfs_sha256), 'Bad installed-filesystem digest')
     first = (directory / 'mtd0-full-pass1.bin').read_bytes()
     second = (directory / 'mtd0-full-pass2.bin').read_bytes()
     require(len(first) == len(second) == raw.FLASH_BYTES, 'Incomplete fresh backup')
@@ -195,7 +229,8 @@ def validate_backup(directory, profile):
     for data in (first, second):
         part = data[0x2B3000:0x5A8000]
         used = struct.unpack_from('<Q', part, 40)[0]
-        require(digest(part[:used]) == profile['source_squashfs_sha256'], 'Flash backup differs from build source')
+        require(part[:4] == b'hsqs' and 96 <= used <= len(part), 'Invalid backup application SquashFS')
+        require(digest(part[:used]) == source_squashfs_sha256, 'Flash backup differs from approved installation source')
         header = bytearray(data[0x31000:0x31040])
         magic, hcrc, _, length, _, _, dcrc = struct.unpack_from('>7I', header)
         require(magic == 0x27051956 and 0 < length <= 0x180000 - 64, 'Invalid backup uImage')
@@ -244,9 +279,9 @@ def flash(host, password, directory, profile, packet, confirm, reverify):
         identity, busybox, original_script = preflight(ftp, profile)
         report['camera'] = identity
         save('Backing up current flash twice; no persistent camera changes')
-        raw.acquire(ftp, directory / 'backup', busybox)
+        raw.acquire(ftp, directory / 'backup', busybox, expected_version=identity['firmware'])
         ftp = None
-        validate_backup(directory / 'backup', profile)
+        validate_backup(directory / 'backup', identity['source_squashfs_sha256'])
         ftp = connect(host, password)
         again, _, _ = preflight(ftp, profile)
         require(again == identity, 'Camera identity changed')
@@ -254,7 +289,7 @@ def flash(host, password, directory, profile, packet, confirm, reverify):
         _, members = checked_package(packet, profile)
         pmd5, token = hashlib.md5(packet).hexdigest(), secrets.token_hex(32)
         update = ram_updater(original_script, pmd5, hashlib.md5(members['usr.sqsh4']).hexdigest())
-        waiting = launcher(token, pmd5, profile['source_version'])
+        waiting = launcher(token, pmd5, identity['firmware'])
         (directory / 'ram-update.sh').write_bytes(update)
         (directory / 'ram-launcher.sh').write_bytes(waiting)
         save('Uploading verified image and RAM installer; reading every byte back')

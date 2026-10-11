@@ -6,6 +6,8 @@ One interactive tool: **build → mandatory verification → inspect → Wi-Fi f
 python firmware/openyi_fw.py
 ```
 
+The default is **`ak3918e-local01-wifi01`**, OpenYI firmware
+**`6.0.24.10_202610110001`** for the reference AK3918E / GC1084 camera.
 Choose **Build and verify**, inspect the output directory, then choose **Flash an
 inspected build** when ready. Building and inspection do not contact a camera.
 There is no skip-verification switch or automatic flash after compilation.
@@ -29,6 +31,16 @@ The current profile accepts only the **AK3918E / GC1084** application filesystem
 `6.0.24.10_202401091113`, by exact SHA-256. Supply `usr-installed.squashfs`
 extracted from your own backup. Original vendor binaries and private device
 backups are not included in this repository.
+
+**Current release (11 October 2026):** original local01 retained
+two vendor-login watchdogs that can interrupt local video and restart Wi-Fi.
+The default **`ak3918e-local01-wifi01`** corrects their
+health checks to use local association/IP status and retains genuine link
+recovery. See the [caller audit and verification](docs/LOCAL01_WIFI_WATCHDOGS.md).
+The upgrade, reboot and full application readback passed on one camera. Its
+existing saved pairing works; the owner confirmed stable displayed 15.0 fps,
+motion detection and recording, with no further disconnects. The observed
+watchdog issue is resolved on the reference unit.
 
 ## Verification and inspection
 
@@ -54,12 +66,25 @@ backups, uploads to RAM, and reads every uploaded byte back. The generated RAM
 installer is also saved for inspection before the final explicit confirmation.
 An ambiguous flash commit is never automatically retried.
 
-**Recommended default: `ak3918e-local01`, a local/account-free firmware candidate.**
+Current recommendation and hardware evidence are listed in [releases.json](releases.json).
+Build profiles and receipts remain immutable: their labels and `hardware_tested`
+fields describe the offline build's original status. The workshop displays the
+current release guidance without rewriting those records or changing verified
+image bytes. Promoting a release does not weaken mandatory verification.
+
+The installer accepts the pinned stock firmware and the explicit original
+local01 → `ak3918e-local01-wifi01` upgrade. It verifies the installed version,
+binary hashes and complete filesystem fingerprint in both fresh backups. Other
+patched-source transitions remain rejected. Build input stays the original stock
+SquashFS; an already verified watchdog-fix image does not need rebuilding for
+this installer update. Restart an already-open Python workshop to load the fix.
+
+**Recommended default: `ak3918e-local01-wifi01`, the current OpenYI firmware.**
 It supplies a persistent owner-controlled key and local bootstrap, removes the
 identified vendor account/upload/notification/periodic-login paths, and guards
 the known cloud/P2P socket imports. Normal local authentication, media encryption
 and the original camera control routines remain. See the
-[candidate's exact scope and remaining tests](docs/LOCAL01.md) and
+[original local01 scope](docs/LOCAL01.md), [watchdog correction and remaining tests](docs/LOCAL01_WIFI_WATCHDOGS.md) and
 [credential reader/writer map](docs/LOCAL_KEY_MAP.md).
 
 The separately selected [local02 candidate](docs/LOCAL02.md) removes command
@@ -76,8 +101,13 @@ authentication and live video with the existing saved pairing, followed by a
 successful reconnection after a separate cold power cycle without a vendor-app
 refresh. A physical reset and locally generated QR setup succeeded on 11 October;
 the key and transport identity survived, and native direct import/live video passed.
-Internet was available. Other camera functions, longer-term stability, WAN isolation
-and recovery remain unqualified. Local02 has not been flashed. The older
+Internet was available. On 11 October the owner upgraded to the current
+watchdog-corrected release; the installer verified its exact application payload
+and the owner reconnected without re-pairing. Motion detection and recording
+also passed the owner's observation. Extended endurance, remaining control/audio
+regressions, WAN isolation and recovery remain separate qualification work.
+Original `ak3918e-local01` remains explicitly selectable for reproducibility,
+but is superseded because of its cloud-dependent watchdogs. Local02 has not been flashed. The older
 `ak3918e-debug01` diagnostic profile
 is still selectable explicitly with `--profile`; it only suppresses debug reports.
 
@@ -119,7 +149,8 @@ implement the shared workflow and retain historical research utilities.
 ## Research and ownership
 
 - [Exact patches, build process and Wi-Fi installation](docs/PATCH_WORKFLOW.md)
-- [Local01 cloud/account removal candidate](docs/LOCAL01.md)
+- [Current release, watchdog correction and installation evidence](docs/LOCAL01_WIFI_WATCHDOGS.md)
+- [Original local01 cloud/account removal and retained baseline](docs/LOCAL01.md)
 - [Local01 first installation and remaining hardware checks](docs/LOCAL01_INSTALLATION.md)
 - [Local02 optional keyless candidate and matching clients](docs/LOCAL02.md)
 - [Local key persistence, readers, writers and media use](docs/LOCAL_KEY_MAP.md)

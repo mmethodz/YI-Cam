@@ -14,6 +14,8 @@ public static class LocalFirmwarePairing
     public const string DefaultMaintenancePassword = "yunyi666";
     internal const int BinarySize = 663784;
     internal const string BinaryHash = "8d4d0e5b8e2481e0e3bcb45a4b687378c07afe8f7b466311404d5b78d3fa6803";
+    internal const string WifiFirmware = "6.0.24.10_202610110001";
+    internal const string WifiBinaryHash = "1f3d2b9c72069421cf742de8956dc4cb42e4095b863b3619c557974aceff032a";
 
     public static async Task<DeviceProfile> ReadProfileAsync(string ip, string name, string maintenancePassword,
         string? expectedUid = null, CancellationToken cancellation = default)
@@ -40,10 +42,15 @@ public static class LocalFirmwarePairing
 
     internal static async Task VerifyFirmwareAsync(Func<string, int, CancellationToken, Task<byte[]>> read, CancellationToken token)
     {
-        if (Encoding.ASCII.GetString(await read("/usr/fw_version", 128, token)).Trim() != Firmware)
-            throw new InvalidDataException(L.Get("Setup.LocalFirmwareRequired"));
+        string version = Encoding.ASCII.GetString(await read("/usr/fw_version", 128, token)).Trim();
+        string expectedHash = version switch
+        {
+            Firmware => BinaryHash,
+            WifiFirmware => WifiBinaryHash,
+            _ => throw new InvalidDataException(L.Get("Setup.LocalFirmwareRequired"))
+        };
         byte[] binary = await read("/usr/bin/anyka_ipc", BinarySize, token);
-        if (binary.Length != BinarySize || !Convert.ToHexString(SHA256.HashData(binary)).Equals(BinaryHash, StringComparison.OrdinalIgnoreCase))
+        if (binary.Length != BinarySize || !Convert.ToHexString(SHA256.HashData(binary)).Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException(L.Get("Setup.FirmwareMismatch"));
     }
 

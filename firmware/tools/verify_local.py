@@ -601,7 +601,7 @@ def media_checks(data, plain=False):
 
 def verify_tree(root, profile):
     suite = profile.get('offline_checks')
-    require(suite in ('local01', 'local02'), 'Unknown mandatory ARM check suite')
+    require(suite in ('local01', 'local02', 'local01-wifi01'), 'Unknown mandatory ARM check suite')
     count = assembly_checks(profile)
     ipc = (root / 'bin/anyka_ipc').read_bytes()
     tnp = (root / 'lib/libYiP2P.so').read_bytes()
@@ -610,7 +610,7 @@ def verify_tree(root, profile):
     if plain:
         import sys
         sys.path.insert(0, str(HOME.parent))
-    return {'suite': suite, 'reassembled_patches': count,
+    report = {'suite': suite, 'reassembled_patches': count,
             'key_cases': keyless_checks(ipc, tnp) if plain else key_checks(ipc),
             'authentication_cases': [] if plain else auth_checks(tnp),
             'callback_cases': callback_checks(ipc), 'network_cases': network_checks(ipc, tnp),
@@ -619,3 +619,7 @@ def verify_tree(root, profile):
             'aes_cases': aes_checks(tnp),
             'media_cases': media_checks(tnp, plain=plain),
             'hardware_tested': False}
+    if suite == 'local01-wifi01':
+        from verify_watchdogs import checks
+        report['watchdog_cases'] = checks(ipc)
+    return report

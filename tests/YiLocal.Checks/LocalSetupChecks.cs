@@ -18,11 +18,16 @@ static class LocalSetupChecks
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "YiLocal.sln"))) root = root.Parent;
         if (root is not null)
         {
-            using var manifest = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root.FullName, "firmware/profiles/ak3918e-local01.json")));
-            var binary = manifest.RootElement.GetProperty("binaries").EnumerateArray().Single(b => b.GetProperty("path").GetString() == "bin/anyka_ipc");
-            Check(manifest.RootElement.GetProperty("target_version").GetString() == LocalFirmwarePairing.Firmware &&
-                binary.GetProperty("source_size").GetInt32() == LocalFirmwarePairing.BinarySize &&
-                binary.GetProperty("result_sha256").GetString() == LocalFirmwarePairing.BinaryHash, "Native onboarding gates drifted from the reviewed firmware manifest.");
+            foreach (var (id, version, hash) in new[] {
+                ("ak3918e-local01", LocalFirmwarePairing.Firmware, LocalFirmwarePairing.BinaryHash),
+                ("ak3918e-local01-wifi01", LocalFirmwarePairing.WifiFirmware, LocalFirmwarePairing.WifiBinaryHash) })
+            {
+                using var manifest = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root.FullName, $"firmware/profiles/{id}.json")));
+                var binary = manifest.RootElement.GetProperty("binaries").EnumerateArray().Single(b => b.GetProperty("path").GetString() == "bin/anyka_ipc");
+                Check(manifest.RootElement.GetProperty("target_version").GetString() == version &&
+                    binary.GetProperty("source_size").GetInt32() == LocalFirmwarePairing.BinarySize &&
+                    binary.GetProperty("result_sha256").GetString() == hash, "Native onboarding gates drifted from the reviewed firmware manifest.");
+            }
         }
         byte[] key = Encoding.ASCII.GetBytes("abcdefghijklmno\n"), identity = Encoding.ASCII.GetBytes("[identity]\np2pid=TNPTEST-000123-ABCDE\n");
         var profile = LocalFirmwarePairing.ParseProfile("192.168.1.30", " Test ", key, identity, null);
@@ -42,10 +47,13 @@ static class LocalSetupChecks
         await RejectAsync(() => LocalFirmwarePairing.VerifyFirmwareAsync((path, _, _) =>
         { reads.Add(path); return Task.FromResult(Encoding.ASCII.GetBytes("stock-version")); }, default));
         Check(reads.SequenceEqual(new[] { "/usr/fw_version" }), "An unsupported version caused key or binary reads.");
-        reads.Clear();
-        await RejectAsync(() => LocalFirmwarePairing.VerifyFirmwareAsync((path, _, _) =>
-        { reads.Add(path); return Task.FromResult(path.EndsWith("fw_version") ? Encoding.ASCII.GetBytes(LocalFirmwarePairing.Firmware) : new byte[LocalFirmwarePairing.BinarySize]); }, default));
-        Check(reads.SequenceEqual(new[] { "/usr/fw_version", "/usr/bin/anyka_ipc" }), "A wrong binary caused key reads.");
+        foreach (string version in new[] { LocalFirmwarePairing.Firmware, LocalFirmwarePairing.WifiFirmware })
+        {
+            reads.Clear();
+            await RejectAsync(() => LocalFirmwarePairing.VerifyFirmwareAsync((path, _, _) =>
+            { reads.Add(path); return Task.FromResult(path.EndsWith("fw_version") ? Encoding.ASCII.GetBytes(version) : new byte[LocalFirmwarePairing.BinarySize]); }, default));
+            Check(reads.SequenceEqual(new[] { "/usr/fw_version", "/usr/bin/anyka_ipc" }), "A wrong binary caused key reads.");
+        }
 
         var packet = new byte[24]; packet[0] = 0xf1; packet[1] = 0x41; packet[3] = 20;
         Convert.FromHexString(profile.Uid!).CopyTo(packet, 4);

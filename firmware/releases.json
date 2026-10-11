@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "default_profile": "ak3918e-local01-wifi01",
+  "profiles": {
+    "ak3918e-local01-wifi01": {
+      "status": "recommended",
+      "released_on": "2026-10-11",
+      "firmware_version": "6.0.24.10_202610110001",
+      "label": "OpenYI firmware: AK3918E / GC1084 (recommended)",
+      "qualification": "Wi-Fi upgrade, reboot and full application readback verified on one reference camera. Owner confirmed existing pairing, stable live video, motion detection and recording without further watchdog disconnects. Stock drivers and libraries remain proprietary.",
+      "reference_update_sha256": "cd3dd40cc184506c1f391ff5a19c0e46893ceba5aa756d6e9320b5cfcd974b19",
+      "evidence": "docs/LOCAL01_WIFI_WATCHDOGS.md"
+    },
+    "ak3918e-local01": {
+      "status": "superseded",
+      "firmware_version": "6.0.24.10_202610100002",
+      "label": "OpenYI original local01 (superseded)",
+      "qualification": "Retained for reproducibility. Original local01 has cloud-dependent watchdogs that can interrupt connections; use ak3918e-local01-wifi01. Original pairing/reset and cold-boot tests passed on one camera.",
+      "reference_update_sha256": "1b79b956861ef8bf1776faf283e553cc1d8dd3f7248036245a4daae9a9c800bd",
+      "evidence": "docs/LOCAL01_INSTALLATION.md"
+    }
+  }
+}

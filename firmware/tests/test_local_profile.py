@@ -13,9 +13,21 @@ import local_setup as setup
 
 
 class AssemblyTests(unittest.TestCase):
+    def test_watchdog_revision_preserves_all_original_local01_patches(self):
+        original = w.read_profile('ak3918e-local01')
+        revised = w.read_profile('ak3918e-local01-wifi01')
+        self.assertEqual(revised['binaries'][1:], original['binaries'][1:])
+        before, after = original['binaries'][0], revised['binaries'][0]
+        self.assertEqual(after['source_sha256'], before['source_sha256'])
+        self.assertEqual(after['patches'][:-2], before['patches'])
+        self.assertEqual([p['address'] for p in after['patches'][-2:]], ['0x25ae0', '0x2c278'])
+        self.assertEqual(sum(len(bytes.fromhex(p['after'])) for p in after['patches'][-2:]), 12)
+        self.assertEqual(revised['offline_checks'], 'local01-wifi01')
+        self.assertNotEqual(revised['target_version'], original['target_version'])
+
     def test_every_declared_patch_reassembles_exactly(self):
         from verify_local import assembly_checks
-        for name in ('ak3918e-local01', 'ak3918e-local02'):
+        for name in ('ak3918e-local01', 'ak3918e-local02', 'ak3918e-local01-wifi01'):
             with self.subTest(profile=name):
                 profile = w.read_profile(name)
                 self.assertEqual(assembly_checks(profile), sum(len(b['patches']) for b in profile['binaries']))
@@ -65,14 +77,15 @@ class KeyExportTests(unittest.TestCase):
         self.assertEqual(seen, ['/usr/fw_version'])
 
     def test_binary_identity_required_before_reading_owner_key(self):
-        profile = w.read_profile('ak3918e-local01')
-        seen = []
-        def read(_, path, *args):
-            seen.append(path)
-            return profile['target_version'].encode() if path.endswith('fw_version') else b'wrong binary'
-        with patch.object(pairing, 'get', side_effect=read), self.assertRaisesRegex(ValueError, 'differs'):
-            pairing.read_owner_profile(object(), '192.168.1.23', 'Door')
-        self.assertNotIn('/etc/jffs2/openyi.key', seen)
+        for name in ('ak3918e-local01', 'ak3918e-local01-wifi01'):
+            profile = w.read_profile(name)
+            seen = []
+            def read(_, path, *args):
+                seen.append(path)
+                return profile['target_version'].encode() if path.endswith('fw_version') else b'wrong binary'
+            with self.subTest(profile=name), patch.object(pairing, 'get', side_effect=read), self.assertRaisesRegex(ValueError, 'differs'):
+                pairing.read_owner_profile(object(), '192.168.1.23', 'Door')
+            self.assertNotIn('/etc/jffs2/openyi.key', seen)
 
     @unittest.skipUnless(os.name == 'nt', 'DPAPI is Windows-specific')
     def test_export_is_native_dpapi_and_never_overwrites(self):

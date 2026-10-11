@@ -1,6 +1,7 @@
 # Installed AK3918E patch workflow — 10 October 2026
 
-The current recommended default is [local01](LOCAL01.md), with a complete
+The current recommended default is [local01-wifi01](LOCAL01_WIFI_WATCHDOGS.md),
+retaining the [original local01 changes](LOCAL01.md), with a complete
 [credential map](LOCAL_KEY_MAP.md) and mandatory ARM execution checks.
 [Local02](LOCAL02.md) is a separately selected keyless candidate. Both retain
 the [documented QR parser](LOCAL_PAIRING.md) for local provisioning. The
@@ -147,7 +148,7 @@ The available root FTP service already proved full flash readback. Local
 installation stages only in `/tmp` and uses a temporary change to one authenticated
 FTP worker to launch a fixed waiting script:
 
-- Require exact BusyBox SHA-256/mapping, root worker, source version, board,
+- Require exact BusyBox SHA-256/mapping, root worker, approved installed version, board,
   updater/script digests, live application hashes and B partition map.
 - Replace the worker's STAT handler at VA `0x1db54` (20 bytes). The A32 stub
   loads a fixed command, calls imported `system` at `0xbc94`, emits the ordinary
@@ -167,7 +168,7 @@ status; require outer/inner MD5 before service shutdown. Generated scripts are
 saved for review alongside the private installation audit.
 
 Two fresh 8 MiB backups are required before staging. The installer verifies the
-source application and kernel uImage CRCs and requires unchanged regions outside
+approved installed application and kernel uImage CRCs and requires unchanged regions outside
 mutable C to agree between reads. Existing staging/other update files cause a
 refusal. Uploads are read back byte-for-byte, including after the final user review.
 The final confirmation identifies camera address/MAC/version and image hash.
@@ -178,11 +179,36 @@ NOR read through the previously audited temporary RETR gate verifies every byte
 of the installed B payload against the image and is retained privately. The
 worker must be restored again. A disconnect alone is never reported as success.
 
+Build input and installation source are distinct. Builds always use the pinned
+stock SquashFS. Installation accepts that stock version, plus one explicit
+upgrade: original `ak3918e-local01` (`6.0.24.10_202610100002`) to
+`ak3918e-local01-wifi01`. For this upgrade, all live patched binaries must match
+the original local01 manifest's result hashes, and both fresh backups must match
+the reviewed local01 filesystem fingerprint. The backup reader and final RAM
+launcher check the actual approved installed version, not the stock build-input
+version. Other patched-source transitions, downgrades and same-version reflashes
+remain rejected; there is no force/skip option.
+
+The pinned local01 SquashFS `bytes_used` span is 2,824,852 bytes, SHA-256
+`a89b926739ef5ca15794569188aed59a3464abb048cc5836dce3d826a25efe91`.
+It was independently matched against the verified local01 build and the complete
+physical NOR readback retained after its first installation. Filesystem padding
+is outside this source fingerprint, as in the stock-source check; both complete
+backup reads must still agree outside mutable C. This installer change leaves
+the previously verified watchdog-fix image and its checksum unchanged. The
+74-test tooling suite covers source selection, mixed/modified binaries, backup
+extent/CRC checks, version changes, launcher guards and existing cancellation/
+ambiguous-commit behavior. The subsequent hardware upgrade, reboot, full B
+readback and existing-pairing connection also passed; see the
+[current release evidence](LOCAL01_WIFI_WATCHDOGS.md).
+
 **Qualification:** source/assembly review and focused failure-path tests have
 passed. The first local01 Wi-Fi flash, system reboot, version/binary checks and
 full B image readback have now passed on one unit; see the
 [hardware evidence](LOCAL01_INSTALLATION.md). The owner confirmed existing-pairing
-authentication and live video; other functions and failed-boot recovery remain
+authentication and live video, including after upgrading to local01-wifi01.
+The owner confirmed stable operation with motion detection and recording after
+that upgrade. Remaining function regressions and failed-boot recovery remain
 **untested** on the patched image. FTP depends on working Linux/network
 startup, so this is not a demonstrated recovery route for a non-booting image.
 

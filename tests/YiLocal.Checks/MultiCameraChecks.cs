@@ -129,6 +129,7 @@ static class MultiCameraChecks
         public TaskCompletionSource CommandRetried { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         byte[]? heldTalk, heldCommand;
         bool initialized, videoStopped, speaker;
+        IPEndPoint? connectedPeer;
         public byte[] Video => Wire.Join([0, 0, 0, 1], Enumerable.Repeat(marker, 32).ToArray());
         public byte[] Audio => Enumerable.Repeat(marker, 37).ToArray();
         public SimulatedCamera(string address, string key, byte marker, string firmware, uint stamp, bool plain = false)
@@ -162,7 +163,7 @@ static class MultiCameraChecks
                     var packet = await socket.ReceiveAsync(stop.Token); var data = packet.Buffer; var peer = packet.RemoteEndPoint;
                     if (data.Length < 4) continue;
                     if (data[1] == 0x30) await Send(Wire.Packet(0x41, uid), peer);
-                    else if (data[1] == 0x41) await Send(Wire.Packet(0x42), peer);
+                    else if (data[1] == 0x41) { connectedPeer = peer; await Send(Wire.Packet(0x42), peer); }
                     else if (data[1] == 0xd0 && data.Length >= 40 && data[5] == 1)
                     {
                         Require(speaker, "Talk packet was sent before speaker initialization.");
@@ -236,6 +237,7 @@ static class MultiCameraChecks
             }
             catch (Exception e) when (stop.IsCancellationRequested && e is OperationCanceledException or ObjectDisposedException or SocketException) { }
         }
+        public Task EndSessionAsync() => Send(Wire.Packet(0xf0), connectedPeer ?? throw new InvalidOperationException("No simulated session."));
         public async ValueTask DisposeAsync() { stop.Cancel(); socket.Dispose(); await worker; stop.Dispose(); }
     }
 }
